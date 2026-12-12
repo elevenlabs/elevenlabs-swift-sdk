@@ -366,9 +366,17 @@ final class WebRTCConnectionManager: WebRTCConnectionManaging {
         #elseif os(tvOS)
         false
         #else
-        await withCheckedContinuation { continuation in
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                continuation.resume(returning: granted)
+        if #available(iOS 17.0, macCatalyst 17.0, *) {
+            // The async API: no completion handler, so nothing runs on AVAudioSession's own queue.
+            await AVAudioApplication.requestRecordPermission()
+        } else {
+            // This class is @MainActor, so a plain closure here inherits main-actor isolation, and AVAudioSession calls
+            // it on its own queue: the Swift runtime traps (EXC_BREAKPOINT in dispatch_assert_queue) on every connect.
+            // A @Sendable closure is nonisolated, so it may run on any queue.
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                AVAudioSession.sharedInstance().requestRecordPermission { @Sendable granted in
+                    continuation.resume(returning: granted)
+                }
             }
         }
         #endif
